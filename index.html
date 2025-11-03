@@ -1,0 +1,1353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OS Scheduling Simulator</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f3f4f6;
+        }
+        /* Custom scrollbar for better look in the input area */
+        .custom-scrollbar::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-thumb {
+            background-color: #9ca3af;
+            border-radius: 4px;
+        }
+        .custom-scrollbar::-webkit-scrollbar-track {
+            background-color: #e5e7eb;
+        }
+        /* Utility class to hide columns that are not relevant to the current algorithm */
+        /* NOTE: This class is only used for the INPUT table now */
+        .hidden-col {
+            display: none !important;
+        }
+        /* Styling for the manual Gantt input */
+        .gantt-segment-input {
+            display: flex;
+            gap: 4px;
+        }
+        .gantt-segment-input input, .gantt-segment-input select {
+            padding: 4px;
+            font-size: 0.875rem;
+            border-radius: 6px;
+            border: 1px solid #d1d5db;
+        }
+    </style>
+</head>
+<body class="p-4 md:p-8">
+
+    <div id="app" class="max-w-7xl mx-auto">
+
+        <!-- Header -->
+        <header class="text-center mb-8">
+            <h1 class="text-4xl font-extrabold text-gray-800">OS Scheduling Simulator</h1>
+            <p class="text-gray-500 mt-2">Visualize or manually test FCFS, SJF, SRTF, Priority, and Round Robin algorithms.</p>
+        </header>
+
+        <!-- Problem Setup and Manual Gantt Input (Stack 1) -->
+        <div class="mb-8 bg-white p-6 rounded-xl shadow-lg h-fit">
+            <h2 class="text-2xl font-semibold mb-4 text-gray-700">Problem Setup</h2>
+
+            <!-- Algorithm Selector (Ignored in Manual Mode) -->
+            <div class="mb-5">
+                <label for="algorithm-select" class="block text-sm font-medium text-gray-700 mb-1">Select Algorithm (Auto Mode)</label>
+                <select id="algorithm-select" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-sky-500 focus:border-sky-500 transition duration-150">
+                    <option value="FCFS">FCFS (First-Come, First-Served)</option>
+                    <option value="SJF">SJF (Shortest Job First - Non-Preemptive)</option>
+                    <option value="SRTF">SRTF (Shortest Remaining Time First)</option>
+                    <option value="PRIORITY">Priority Scheduling</option>
+                    <option value="RR">Round Robin</option>
+                </select>
+            </div>
+            
+            <!-- Priority Type Input (For Priority Scheduling) -->
+            <div id="priority-type-group" class="mb-5 hidden">
+                <label for="priority-type-select" class="block text-sm font-medium text-gray-700 mb-1">Priority Type (Lower number = Higher Priority)</label>
+                <select id="priority-type-select" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-sky-500 focus:border-sky-500 transition duration-150" onchange="calculate()">
+                    <option value="NonPreemptive">Non-Preemptive</option>
+                    <option value="Preemptive">Preemptive</option>
+                </select>
+            </div>
+
+            <!-- Time Quantum Input (For Round Robin) -->
+            <div id="quantum-input-group" class="mb-5 hidden">
+                <label for="time-quantum" class="block text-sm font-medium text-gray-700 mb-1">Time Quantum (ms)</label>
+                <input type="number" id="time-quantum" value="2" min="1" class="w-full p-2 border border-gray-300 rounded-lg focus:ring-sky-500 focus:border-sky-500 transition duration-150" onchange="calculate()">
+            </div>
+
+            <!-- Process Input Table -->
+            <div class="mb-4">
+                <h3 class="text-lg font-medium text-gray-700 mb-2">Processes (P-ID, Arrival, Burst)</h3>
+                <div class="overflow-x-auto custom-scrollbar max-h-60 border border-gray-200 rounded-lg">
+                    <table class="min-w-full divide-y divide-gray-200">
+                        <thead class="bg-gray-50 sticky top-0">
+                            <tr>
+                                <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">ID</th>
+                                <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Arrival</th>
+                                <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase">Burst</th>
+                                <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase priority-col-header">Priority</th>
+                                <th class="px-4 py-2 text-left text-xs font-medium text-gray-500 uppercase w-1"></th>
+                            </tr>
+                        </thead>
+                        <tbody id="process-input-body" class="bg-white divide-y divide-gray-200">
+                            <!-- Process rows will be injected here -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            
+            <!-- Button Container (only Add Process remains) -->
+            <div class="space-y-2">
+                <button onclick="addProcess()" class="w-full px-4 py-2 bg-sky-600 text-white font-semibold rounded-lg shadow-md hover:bg-sky-700 transition duration-200 disabled:opacity-50">
+                    Add Process
+                </button>
+                <!-- Removed Run Simulation button -->
+            </div>
+            
+            <!-- Manual Gantt Input -->
+            <div id="manual-gantt-section" class="mt-6 p-4 border rounded-xl bg-yellow-50 border-yellow-300 shadow-inner">
+                <h3 class="text-lg font-medium text-yellow-800 mb-3 flex items-center justify-between">
+                    Manual Gantt Segments (Editable)
+                    <button onclick="clearManualGantt()" class="text-xs text-red-500 font-semibold hover:text-red-700 hover:underline">Clear All Segments</button>
+                </h3>
+                <div id="manual-gantt-input-list" class="space-y-2 max-h-40 overflow-y-auto custom-scrollbar pr-1">
+                    <!-- Manual segments inputs will be added here -->
+                    <p id="gantt-input-placeholder" class="text-sm text-yellow-600">Use the button below to add your own segments.</p>
+                </div>
+                <p class="text-xs text-yellow-700 mt-2">If segments are entered, metrics are calculated from this chart, ignoring the selected algorithm.</p>
+                <button onclick="addGanttSegment()" class="mt-3 w-full px-4 py-1.5 bg-yellow-600 text-white text-sm font-semibold rounded-lg shadow-md hover:bg-yellow-700 transition duration-200">
+                    + Add Segment
+                </button>
+                
+                <!-- New Gantt Visualizer for Manual Input -->
+                <div class="mt-4 pt-4 border-t border-yellow-300">
+                    <h4 class="text-sm font-semibold text-yellow-800 mb-1">Gantt Chart:</h4>
+                    <div id="manual-gantt-visual" class="flex overflow-x-auto border-b border-yellow-600 min-h-[40px] mb-1">
+                        <!-- Visual segments will be injected here -->
+                    </div>
+                    <div id="manual-gantt-labels" class="flex overflow-x-auto">
+                        <!-- Time labels will be injected here -->
+                    </div>
+                </div>
+            </div>
+        </div> <!-- END Problem Setup Panel -->
+
+        <!-- Simulation Results Section (Stack 2) -->
+        <div class="bg-white p-6 rounded-xl shadow-lg mb-8">
+            <h2 class="text-2xl font-semibold mb-4 text-gray-700">Simulation Results</h2>
+
+            <div id="simulation-output-content" class="hidden"> <!-- Hides all auto-calculated results by default -->
+                <!-- Gantt Chart (This IS the solved chart) -->
+                <div class="mb-8">
+                    <h3 class="text-lg font-medium text-gray-700 mb-2 flex items-center">
+                        Gantt Chart
+                        <span id="gantt-mode-indicator" class="ml-3 text-xs font-bold px-2 py-1 rounded-full bg-blue-100 text-blue-700">AUTO MODE</span>
+                    </h3>
+                    <div id="gantt-chart" class="flex overflow-x-auto custom-scrollbar border-b-2 border-gray-300 min-h-[80px] mb-2 p-1 relative">
+                        <!-- Gantt chart segments will be injected here -->
+                        <p class="text-gray-400 p-4">Simulation results will appear here after initial calculation.</p>
+                    </div>
+                    <div id="gantt-labels" class="flex overflow-x-auto custom-scrollbar">
+                        <!-- Time labels will be injected here -->
+                    </div>
+                </div>
+
+                <!-- CALCULATED RESULTS WRAPPER (Metrics Tables) -->
+                <div id="calculated-results-wrapper"> 
+                    <!-- Results Table -->
+                    <div class="mb-4">
+                        <h3 class="text-lg font-medium text-gray-700 mb-2">Process Performance Metrics (Calculated)</h3>
+                        <div class="overflow-x-auto border border-gray-200 rounded-lg">
+                            <table class="min-w-full divide-y divide-gray-200">
+                                <thead class="bg-gray-50" id="results-thead">
+                                    <!-- Results header will be dynamically injected here -->
+                                </thead>
+                                <tbody id="results-body" class="bg-white divide-y divide-gray-200">
+                                    <!-- Results rows will be injected here -->
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Averages -->
+                    <div id="averages" class="mt-4 p-4 border border-gray-200 rounded-lg bg-gray-50">
+                        <p class="text-lg font-semibold text-gray-700">Summary (Calculated):</p>
+                        <p id="avg-tat" class="text-sky-700 font-medium">Average Turnaround Time: N/A</p>
+                        <p id="avg-wt" class="text-orange-700 font-medium">Average Waiting Time: N/A</p>
+                    </div>
+                </div>
+
+                <!-- correct-metrics-container (Detailed Metrics for Cross-Check) -->
+                <div id="correct-metrics-container" class="mt-4 p-4 border border-green-300 rounded-lg bg-green-50">
+                    <h4 class="text-lg font-bold text-green-800 mb-3">Correct Calculated Metrics</h4>
+                    <ul id="correct-metrics-list" class="space-y-2 text-sm text-green-700">
+                        <!-- Correct metrics injected here -->
+                    </ul>
+                    <div id="correct-averages-display" class="mt-4 pt-3 border-t border-green-300 font-bold">
+                        <!-- Correct averages injected here -->
+                    </div>
+                </div>
+            </div> <!-- END simulation-output-content -->
+        </div> <!-- END Simulation Results Panel -->
+        
+        <!-- User Input/Testing Section (Stack 3) -->
+        <div class="mt-8 bg-white p-6 rounded-xl shadow-lg border-t-4 border-indigo-500">
+            <h2 class="text-2xl font-semibold mb-4 text-gray-700">User Answer Check</h2>
+            <p class="text-sm text-gray-600 mb-4">Enter your calculated metrics below to check against the simulation results.</p>
+            
+            <div class="overflow-x-auto border border-gray-200 rounded-lg mb-4">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-indigo-50" id="user-input-thead">
+                        <!-- Table header will be dynamically injected here -->
+                    </thead>
+                    <tbody id="user-input-body" class="bg-white divide-y divide-gray-200">
+                        <!-- User editable rows will be injected here -->
+                    </tbody>
+                </table>
+            </div>
+
+            <!-- User Average Input -->
+            <div class="flex flex-wrap gap-4 p-4 border border-indigo-200 rounded-lg bg-indigo-50">
+                <div class="flex-1 min-w-[200px]">
+                    <label for="user-avg-tat" class="block text-sm font-medium text-indigo-700 mb-1">Your Avg TAT</label>
+                    <input type="number" step="0.01" id="user-avg-tat" class="w-full p-2 border border-indigo-300 rounded-lg" oninput="checkAverages()">
+                </div>
+                <div class="flex-1 min-w-[200px]">
+                    <label for="user-avg-wt" class="block text-sm font-medium text-indigo-700 mb-1">Your Avg WT</label>
+                    <input type="number" step="0.01" id="user-avg-wt" class="w-full p-2 border border-indigo-300 rounded-lg" oninput="checkAverages()">
+                </div>
+            </div>
+
+            <div id="user-average-status" class="mt-3 p-3 rounded-lg text-center font-semibold hidden"></div>
+
+            <!-- New Button and Correct Metrics Display -->
+            <div class="mt-4">
+                <button onclick="toggleCalculatedMetrics()" id="show-metrics-button" class="w-full px-4 py-2 bg-indigo-600 text-white font-semibold rounded-lg shadow-md hover:bg-indigo-700 transition duration-200">
+                    Show Calculated Metrics & Averages
+                </button>
+            </div>
+        </div> <!-- END User Answer Check Panel -->
+    </div>
+
+    <script>
+        // Global data store for processes
+        let processes = [
+            { id: 1, arrival: 0, burst: 10, priority: 3 }, 
+            { id: 2, arrival: 6, burst: 2, priority: 1 },
+            { id: 3, arrival: 3, burst: 5, priority: 4 },
+            { id: 4, arrival: 7, burst: 3, priority: 2 },
+        ];
+        // nextProcessId is no longer used for generation, but we keep it for reference if needed
+        let nextProcessId = 5; 
+        let calculatedResults = []; 
+        let calculatedAverages = {};
+        let manualGanttSegments = []; // New array for user-defined Gantt segments
+
+        const processInputBody = document.getElementById('process-input-body');
+        const algorithmSelect = document.getElementById('algorithm-select');
+        const priorityTypeSelect = document.getElementById('priority-type-select');
+        const priorityTypeGroup = document.getElementById('priority-type-group');
+        const quantumInputGroup = document.getElementById('quantum-input-group');
+        const timeQuantumInput = document.getElementById('time-quantum');
+        const ganttChartDiv = document.getElementById('gantt-chart');
+        const ganttLabelsDiv = document.getElementById('gantt-labels');
+        const resultsBody = document.getElementById('results-body');
+        const resultsThead = document.getElementById('results-thead'); // New element for dynamic results header
+        const avgTatElement = document.getElementById('avg-tat');
+        const avgWtElement = document.getElementById('avg-wt');
+        const userInputBody = document.getElementById('user-input-body');
+        const userInputThead = document.getElementById('user-input-thead'); 
+        const userAvgTatInput = document.getElementById('user-avg-tat');
+        const userAvgWtInput = document.getElementById('user-avg-wt');
+        const userAverageStatus = document.getElementById('user-average-status');
+        const ganttModeIndicator = document.getElementById('gantt-mode-indicator');
+        
+        const priorityColumnHeaders = document.querySelectorAll('.priority-col-header');
+        const manualGanttInputList = document.getElementById('manual-gantt-input-list');
+        const ganttInputPlaceholder = document.getElementById('gantt-input-placeholder');
+        
+        // New elements for manual Gantt visualizer and correct metrics display
+        const manualGanttVisual = document.getElementById('manual-gantt-visual');
+        const manualGanttLabels = document.getElementById('manual-gantt-labels');
+        const correctMetricsContainer = document.getElementById('correct-metrics-container');
+        const correctMetricsList = document.getElementById('correct-metrics-list');
+        const correctAveragesDisplay = document.getElementById('correct-averages-display');
+        const calculatedResultsWrapper = document.getElementById('calculated-results-wrapper');
+        
+        // NEW CONSTANT FOR HIDING ALL SIMULATION OUTPUT
+        const simulationOutputContent = document.getElementById('simulation-output-content');
+
+
+        // --- Utility Functions ---
+
+        /**
+         * Re-indexes all processes to ensure sequential P.IDs (1, 2, 3...)
+         * and updates manual Gantt segments accordingly.
+         */
+        function reindexProcesses() {
+            const oldToNewIdMap = {};
+            
+            // 1. Create the map and re-assign IDs in the processes array
+            processes.sort((a, b) => a.id - b.id); // Sort by current ID to maintain relative order
+            processes.forEach((p, index) => {
+                const oldId = p.id;
+                const newId = index + 1;
+                oldToNewIdMap[oldId] = newId;
+                p.id = newId;
+            });
+
+            // 2. Update Manual Gantt Segments
+            manualGanttSegments.forEach(segment => {
+                if (segment.pid !== 'IDLE') {
+                    const oldPidNumber = parseInt(segment.pid.replace('P', ''));
+                    if (oldToNewIdMap.hasOwnProperty(oldPidNumber)) {
+                        const newPidNumber = oldToNewIdMap[oldPidNumber];
+                        segment.pid = `P${newPidNumber}`;
+                    } else {
+                        // If the process ID was deleted, try to default it or mark it for review
+                        segment.pid = `P${processes[0]?.id || 1}`; 
+                    }
+                }
+            });
+            
+            // Note: If processes is empty, manualGanttSegments PID will default to P1 which is fine for the UI.
+            if (processes.length === 0) {
+                 nextProcessId = 1;
+            } else {
+                 nextProcessId = processes.length + 1;
+            }
+        }
+        
+        /**
+         * Toggles the visibility of the Priority columns and inputs based on algorithm selection.
+         */
+        function togglePriorityVisibility() {
+            const isPriorityAlgorithm = algorithmSelect.value === 'PRIORITY';
+            
+            // Toggle visibility of the Priority setting group
+            if (isPriorityAlgorithm) {
+                priorityTypeGroup.classList.remove('hidden');
+            } else {
+                priorityTypeGroup.classList.add('hidden');
+            }
+
+            // Toggle headers and data cells in the main INPUT table (still using CSS class)
+            document.querySelectorAll('.priority-col-header, .priority-col').forEach(element => {
+                element.classList.toggle('hidden-col', !isPriorityAlgorithm);
+            });
+            
+            // Re-render the User Answer Check table and Results Table completely to ensure column count is correct
+            renderUserInputTable(); 
+            // We must call renderResultsHeader and renderResultsBody separately now
+            renderResultsHeader(); 
+            renderResults(calculatedResults); 
+        }
+        
+        /**
+         * Clears all user-entered metrics (C, TAT, WT, Averages). Called when the problem data changes.
+         */
+        function clearUserMetrics() {
+            // Clear inputs in the User Answer Check table
+            document.querySelectorAll('#user-input-body input[type="number"]').forEach(input => input.value = '');
+            
+            // Clear averages
+            userAvgTatInput.value = '';
+            userAvgWtInput.value = '';
+            
+            // Clear average status
+            userAverageStatus.classList.add('hidden');
+            userAverageStatus.textContent = '';
+            
+            // Re-render the user table to apply the clear state and reset status icons
+            renderUserInputTable(); 
+        }
+
+
+        // --- Manual Gantt Functions ---
+
+        /**
+         * Renders the miniature Gantt Chart visualization in the manual input section.
+         */
+        function renderManualGanttVisual() {
+            manualGanttVisual.innerHTML = '';
+            manualGanttLabels.innerHTML = '';
+            manualGanttVisual.style.minHeight = '40px';
+            const schedule = manualGanttSegments.filter(s => s.start < s.end);
+
+            if (schedule.length === 0) {
+                manualGanttVisual.innerHTML = '<p class="text-yellow-600/70 text-xs p-2">No segments entered.</p>';
+                return;
+            }
+
+            const totalTime = schedule[schedule.length - 1]?.end || 1; // Ensure totalTime is at least 1
+            if (totalTime === 0) return;
+
+            // Reuse the same color logic
+            const colorMap = {};
+            const baseColors = ['#3b82f6', '#10b981', '#f97316', '#ef4444', '#8b5cf6', '#06b6d4', '#eab308', '#6b7280'];
+            processes.forEach((p, i) => {
+                colorMap[`P${p.id}`] = baseColors[i % baseColors.length];
+                colorMap[p.id] = baseColors[i % baseColors.length];
+            });
+            colorMap['IDLE'] = '#d1d5db'; 
+
+            let cumulativeWidth = 0;
+
+            schedule.forEach(segment => {
+                const duration = segment.end - segment.start;
+                if (duration <= 0) return;
+
+                const widthPercent = (duration / totalTime) * 100;
+                const segmentPid = typeof segment.pid === 'number' ? `P${segment.id}` : segment.pid; // Use segment.pid which is P1, P2, etc.
+                const segmentColor = colorMap[segmentPid] || colorMap['IDLE'];
+
+                // Create the chart segment
+                const segmentDiv = document.createElement('div');
+                segmentDiv.className = `h-full flex items-center justify-center text-[10px] font-semibold whitespace-nowrap overflow-hidden border border-yellow-200`;
+                segmentDiv.style.width = `${widthPercent}%`;
+                segmentDiv.style.backgroundColor = segmentColor;
+
+                const label = segmentPid === 'IDLE' ? 'IDLE' : segmentPid.replace('P', ''); // Shorter label for mini chart
+                // Updated inner HTML to show PID and timestamp
+                segmentDiv.innerHTML = `
+                    <div class="text-center p-0.5">
+                        <span class="text-white text-sm block leading-none font-semibold" style="text-shadow: 1px 1px 2px rgba(0,0,0,0.5);">
+                            ${segmentPid}
+                        </span>
+                        <span class="text-white text-[10px] block leading-none font-normal" style="text-shadow: 1px 1px 2px rgba(0,0,0,0.5);">
+                            (${segment.start}—${segment.end})
+                        </span>
+                    </div>
+                `;
+                manualGanttVisual.appendChild(segmentDiv);
+
+                // Create the time label markers
+                if (segment.start === 0 && manualGanttLabels.children.length === 0) {
+                     const startLabel = document.createElement('div');
+                    startLabel.className = 'flex-shrink-0 text-xs text-gray-700 relative';
+                    startLabel.style.width = '0';
+                    startLabel.innerHTML = `<span class="absolute left-0 transform -translate-x-1/2 -top-2">0</span>`;
+                    manualGanttLabels.appendChild(startLabel);
+                }
+
+                // End marker
+                const endLabel = document.createElement('div');
+                endLabel.className = 'flex-shrink-0 text-xs text-gray-700 relative';
+                
+                cumulativeWidth += widthPercent;
+
+                endLabel.style.width = `${widthPercent}%`;
+                endLabel.innerHTML = `<span class="absolute right-0 transform translate-x-1/2 -top-2">${segment.end}</span>`;
+                manualGanttLabels.appendChild(endLabel);
+            });
+        }
+        
+        /**
+         * Renders the manual Gantt input fields.
+         */
+        function renderEditableGanttInputs() {
+            manualGanttInputList.innerHTML = '';
+            
+            if (manualGanttSegments.length === 0) {
+                ganttInputPlaceholder.classList.remove('hidden');
+            } else {
+                ganttInputPlaceholder.classList.add('hidden');
+            }
+
+            manualGanttSegments.forEach((segment, index) => {
+                const segmentDiv = document.createElement('div');
+                segmentDiv.className = 'gantt-segment-input';
+                
+                // Process ID Select (30%)
+                const pidSelect = document.createElement('select');
+                pidSelect.style.width = '30%';
+                pidSelect.onchange = (e) => updateGanttSegment(index, 'pid', e.target.value);
+                
+                // Ensure only currently valid P.IDs are options
+                const processOptions = [{ id: 'IDLE', display: 'IDLE' }, ...processes].map(p => ({
+                    value: `P${p.id}`,
+                    display: `P${p.id}`
+                }));
+
+                processOptions.forEach(opt => {
+                    const option = document.createElement('option');
+                    option.value = opt.value;
+                    option.textContent = opt.display;
+                    // FIX: Ensure segment.pid is compared as a string 'P1'
+                    if (opt.value === segment.pid) { 
+                        option.selected = true;
+                    }
+                    pidSelect.appendChild(option);
+                });
+                
+                // Start Time Input (25%)
+                const startInput = document.createElement('input');
+                startInput.type = 'number';
+                startInput.min = '0';
+                startInput.value = segment.start;
+                startInput.style.width = '25%';
+                startInput.onchange = (e) => updateGanttSegment(index, 'start', parseInt(e.target.value));
+
+                // End Time Input (25%)
+                const endInput = document.createElement('input');
+                endInput.type = 'number';
+                endInput.min = '0'; // Allow 0 for end time
+                endInput.value = segment.end;
+                endInput.style.width = '25%';
+                endInput.onchange = (e) => updateGanttSegment(index, 'end', parseInt(e.target.value));
+                
+                // Reset Button (Clear Inputs for this segment) (10%)
+                const resetButton = document.createElement('button');
+                resetButton.innerHTML = 'Clear';
+                resetButton.className = 'w-[10%] p-1 bg-gray-400 text-white rounded hover:bg-gray-500 transition duration-150 text-[10px] flex-shrink-0';
+                resetButton.onclick = () => resetGanttSegment(index);
+
+                // Remove Button (10%)
+                const removeButton = document.createElement('button');
+                removeButton.innerHTML = '&times;';
+                removeButton.className = 'w-[10%] p-1 bg-red-500 text-white rounded hover:bg-red-600 transition duration-150 flex-shrink-0';
+                removeButton.onclick = () => removeGanttSegment(index);
+                
+                segmentDiv.appendChild(pidSelect);
+                segmentDiv.appendChild(startInput);
+                segmentDiv.appendChild(endInput);
+                segmentDiv.appendChild(resetButton); 
+                segmentDiv.appendChild(removeButton); 
+
+                manualGanttInputList.appendChild(segmentDiv);
+            });
+            
+            renderManualGanttVisual(); // Call the new visualizer function
+        }
+        
+        /**
+         * Adds a new default segment to the manual Gantt.
+         */
+        function addGanttSegment() {
+            // New segments default to P1, 0, 0
+            manualGanttSegments.push({
+                pid: `P${processes[0]?.id || 1}`, 
+                start: 0, 
+                end: 0
+            });
+            renderEditableGanttInputs();
+            calculate(false); // No need to calculate yet as times are 0
+        }
+
+        /**
+         * Resets a single segment's inputs to the default empty state (PID, start=0, end=0).
+         */
+        function resetGanttSegment(index) {
+            if (manualGanttSegments[index]) {
+                // Reset to default empty state: first PID, start=0, end=0
+                manualGanttSegments[index].pid = `P${processes[0]?.id || 1}`; 
+                manualGanttSegments[index].start = 0;
+                manualGanttSegments[index].end = 0;
+                renderEditableGanttInputs();
+                calculate();
+            }
+        }
+        
+        /**
+         * Updates a property of a manual Gantt segment.
+         */
+        function updateGanttSegment(index, key, value) {
+            if (manualGanttSegments[index]) {
+                manualGanttSegments[index][key] = value;
+                renderEditableGanttInputs();
+                calculate(); // Recalculate immediately after updating a segment
+            }
+        }
+
+        /**
+         * Removes a manual Gantt segment.
+         */
+        function removeGanttSegment(index) {
+            manualGanttSegments.splice(index, 1);
+            renderEditableGanttInputs();
+            calculate(); // Recalculate immediately after removing a segment
+        }
+        
+        /**
+         * Clears all manual Gantt segments.
+         */
+        function clearManualGantt() {
+            manualGanttSegments = [];
+            renderEditableGanttInputs();
+            calculate(); // Recalculate to switch back to auto mode
+        }
+
+        /**
+         * Calculates metrics based on user-provided Gantt segments.
+         */
+        function calculateFromManualGantt(segments, procs) {
+            if (segments.length === 0) return { completedProcs: [] };
+
+            const procMap = procs.reduce((acc, p) => {
+                // Ensure map uses the current, sequential P.ID
+                acc[`P${p.id}`] = { ...p, executed: 0, completion: null, last_end: 0 };
+                return acc;
+            }, {});
+            
+            // 1. Calculate executed time and completion time from segments
+            segments.forEach(seg => {
+                const procId = seg.pid;
+                if (procId === 'IDLE' || !procMap[procId]) return;
+
+                const duration = seg.end - seg.start;
+                if (duration <= 0) return;
+
+                procMap[procId].executed += duration;
+                procMap[procId].completion = seg.end;
+            });
+            
+            const completedProcs = [];
+
+            // 2. Calculate TAT and WT for completed processes
+            Object.keys(procMap).forEach(key => {
+                const p = procMap[key];
+
+                if (p.completion !== null && p.executed >= p.burst) {
+                    // Check if process was fully satisfied (executed time >= original burst time)
+                    p.tat = p.completion - p.arrival;
+                    // Waiting Time = Turnaround Time - Original Burst Time
+                    p.wt = p.tat - p.burst;
+                    completedProcs.push(p);
+                } else if (p.completion !== null) {
+                     // Check if process was partially completed but not fully (useful for manual testing)
+                    if (p.executed < p.burst) {
+                        p.completion = 'INCOMPLETE';
+                        p.tat = 'N/A';
+                        p.wt = 'N/A';
+                    }
+                    completedProcs.push(p);
+                }
+            });
+            
+            return { schedule: segments, completedProcs: completedProcs.filter(p => p.completion !== null) };
+        }
+
+
+        // --- Process Input Functions ---
+        function renderInputTable() {
+            // Ensure IDs are sequential before rendering
+            reindexProcesses();
+
+            processInputBody.innerHTML = '';
+            
+            processes.forEach((p, index) => {
+                const row = document.createElement('tr');
+                row.className = 'hover:bg-gray-50 transition duration-100';
+                row.innerHTML = `
+                    <td class="px-4 py-2 whitespace-nowrap text-sm font-medium text-gray-900">P${p.id}</td>
+                    <td class="px-4 py-2 whitespace-nowrap">
+                        <input type="number" min="0" value="${p.arrival}" 
+                            onchange="updateProcessData(${index}, 'arrival', this.value)" 
+                            class="w-full text-sm p-1 border rounded focus:border-sky-500" />
+                    </td>
+                    <td class="px-4 py-2 whitespace-nowrap">
+                        <input type="number" min="1" value="${p.burst}" 
+                            onchange="updateProcessData(${index}, 'burst', this.value)" 
+                            class="w-full text-sm p-1 border rounded focus:border-sky-500" />
+                    </td>
+                    <td class="px-4 py-2 whitespace-nowrap priority-col">
+                        <input type="number" min="1" value="${p.priority || 1}" 
+                            onchange="updateProcessData(${index}, 'priority', this.value)" 
+                            class="w-full text-sm p-1 border rounded focus:border-sky-500" />
+                    </td>
+                    <td class="px-4 py-2 text-right">
+                        <button onclick="removeProcess(${index})" class="text-red-500 hover:text-red-700 transition duration-150">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                        </button>
+                    </td>
+                `;
+                processInputBody.appendChild(row);
+            });
+            renderEditableGanttInputs(); 
+        }
+
+        function updateProcessData(index, key, value) {
+            let numValue = parseInt(value);
+            if (key === 'burst' && numValue < 1) numValue = 1;
+            if (key === 'arrival' && numValue < 0) numValue = 0;
+            if (key === 'priority' && numValue < 1) numValue = 1;
+
+            if (!isNaN(numValue) && processes[index]) {
+                processes[index][key] = numValue;
+                // 1. Update the main input UI 
+                renderInputTable(); 
+                // 2. Reset user answers because the problem changed
+                clearUserMetrics(); 
+                // 3. Trigger full calculation/render
+                calculate(); 
+            }
+        }
+
+        function addProcess() {
+            // Add a process using the highest current ID + 1 (which reindexing will normalize)
+            processes.push({ id: nextProcessId++, arrival: 0, burst: 5, priority: 1 });
+            
+            renderInputTable();
+            clearUserMetrics(); 
+            calculate(); 
+        }
+
+        function removeProcess(index) {
+            processes.splice(index, 1);
+            
+            // Reindexing will now fix the P-IDs and update manual Gantt segments
+            renderInputTable();
+            clearUserMetrics(); 
+            calculate(); 
+        }
+
+        function toggleQuantumInput() {
+            const algorithm = algorithmSelect.value;
+            if (algorithm === 'RR') {
+                quantumInputGroup.classList.remove('hidden');
+            } else {
+                quantumInputGroup.classList.add('hidden');
+            }
+            togglePriorityVisibility();
+        }
+
+        // --- Scheduling Algorithms (Kept same as previous for brevity) ---
+        function calculateFCFS(procs) {
+            procs.sort((a, b) => a.arrival - b.arrival || a.id - b.id);
+            const schedule = []; let currentTime = 0;
+            procs.forEach(p => {
+                const startTime = Math.max(currentTime, p.arrival);
+                const finishTime = startTime + p.burst;
+                if (startTime > currentTime) { schedule.push({ pid: 'IDLE', start: currentTime, end: startTime, isPreempted: false }); }
+                schedule.push({ pid: p.id, start: startTime, end: finishTime, isPreempted: false });
+                p.completion = finishTime; p.tat = p.completion - p.arrival; p.wt = p.tat - p.burst;
+                currentTime = finishTime;
+            }); return { schedule: schedule, completedProcs: procs };
+        }
+        function calculateSJF(procs) {
+            const completedProcs = []; const schedule = []; let currentTime = 0; let finishedCount = 0; const remainingProcs = [...procs];
+            while (finishedCount < procs.length) {
+                const availableProcs = remainingProcs.filter(p => p.arrival <= currentTime);
+                if (availableProcs.length === 0) {
+                    const nextArrival = remainingProcs.reduce((min, p) => Math.min(min, p.arrival), Infinity);
+                    if (nextArrival === Infinity) break;
+                    if (nextArrival > currentTime) { schedule.push({ pid: 'IDLE', start: currentTime, end: nextArrival, isPreempted: false }); currentTime = nextArrival; }
+                    continue;
+                }
+                const nextProc = availableProcs.sort((a, b) => a.burst - b.burst || a.arrival - b.arrival || a.id - b.id)[0];
+                const startTime = currentTime; const finishTime = startTime + nextProc.burst;
+                schedule.push({ pid: nextProc.id, start: startTime, end: finishTime, isPreempted: false });
+                nextProc.completion = finishTime; nextProc.tat = nextProc.completion - nextProc.arrival; nextProc.wt = nextProc.tat - nextProc.burst;
+                completedProcs.push(nextProc); finishedCount++;
+                const index = remainingProcs.findIndex(p => p.id === nextProc.id);
+                if (index > -1) remainingProcs.splice(index, 1); currentTime = finishTime;
+                
+            } return { schedule: schedule, completedProcs: completedProcs };
+        }
+        function calculateSRTF(procs) {
+            const completedProcs = []; const remainingBurst = procs.reduce((acc, p) => ({ ...acc, [p.id]: p.burst }), {});
+            const schedule = []; let currentTime = 0; let finishedCount = 0; let currentProcId = null;
+            while (finishedCount < procs.length) {
+                const availableProcs = procs.filter(p => p.arrival <= currentTime && remainingBurst[p.id] > 0);
+                if (availableProcs.length === 0) {
+                    const nextArrival = procs.filter(p => remainingBurst[p.id] > 0).reduce((min, p) => Math.min(min, p.arrival), Infinity);
+                    if (nextArrival === Infinity) break;
+                    if (schedule.length === 0 || schedule[schedule.length - 1].pid !== 'IDLE') { schedule.push({ pid: 'IDLE', start: currentTime, end: nextArrival, isPreempted: false }); } else { schedule[schedule.length - 1].end = nextArrival; }
+                        currentTime = nextArrival; currentProcId = null; continue;
+                }
+                const nextProc = availableProcs.reduce((shortest, p) => {
+                    if (!shortest || remainingBurst[p.id] < remainingBurst[shortest.id] || (remainingBurst[p.id] === remainingBurst[shortest.id] && p.id < shortest.id)) { return p; }
+                    return shortest;
+                }, null);
+                if (currentProcId !== nextProc.id) {
+                    currentProcId = nextProc.id; schedule.push({ pid: currentProcId, start: currentTime, end: currentTime + 1, isPreempted: true });
+                } else { schedule[schedule.length - 1].end++; }
+                    remainingBurst[currentProcId]--; currentTime++;
+                if (remainingBurst[currentProcId] === 0) {
+                    const p = procs.find(p => p.id === currentProcId);
+                    p.completion = currentTime; p.tat = p.completion - p.arrival; p.wt = p.tat - p.burst;
+                    completedProcs.push(p); finishedCount++; currentProcId = null;
+                    schedule[schedule.length - 1].isPreempted = false;
+                }
+            } return { schedule: schedule, completedProcs: completedProcs };
+        }
+        function calculatePriority(procs, isPreemptive) {
+            if (!isPreemptive) {
+                const completedProcs = []; const schedule = []; let currentTime = 0; let finishedCount = 0; const remainingProcs = [...procs];
+                while (finishedCount < procs.length) {
+                    const availableProcs = remainingProcs.filter(p => p.arrival <= currentTime);
+                    if (availableProcs.length === 0) {
+                        const nextArrival = remainingProcs.reduce((min, p) => Math.min(min, p.arrival), Infinity);
+                        if (nextArrival === Infinity) break;
+                        if (nextArrival > currentTime) { schedule.push({ pid: 'IDLE', start: currentTime, end: nextArrival, isPreempted: false }); currentTime = nextArrival; }
+                        continue;
+                    }
+                    const nextProc = availableProcs.sort((a, b) => a.priority - b.priority || a.arrival - b.arrival || a.id - b.id)[0];
+                    const startTime = currentTime; const finishTime = startTime + nextProc.burst;
+                    schedule.push({ pid: nextProc.id, start: startTime, end: finishTime, isPreempted: false });
+                    nextProc.completion = finishTime; nextProc.tat = nextProc.completion - nextProc.arrival; nextProc.wt = nextProc.tat - nextProc.burst;
+                    completedProcs.push(nextProc); finishedCount++;
+                    const index = remainingProcs.findIndex(p => p.id === nextProc.id);
+                    if (index > -1) remainingProcs.splice(index, 1); currentTime = finishTime;
+                } return { schedule: schedule, completedProcs: completedProcs };
+            } else {
+                const completedProcs = []; const remainingBurst = procs.reduce((acc, p) => ({ ...acc, [p.id]: p.burst }), {});
+                const schedule = []; let currentTime = 0; let finishedCount = 0; let currentProcId = null;
+                while (finishedCount < procs.length) {
+                    const availableProcs = procs.filter(p => p.arrival <= currentTime && remainingBurst[p.id] > 0);
+                    if (availableProcs.length === 0) {
+                        const nextArrival = procs.filter(p => remainingBurst[p.id] > 0).reduce((min, p) => Math.min(min, p.arrival), Infinity);
+                        if (nextArrival === Infinity) break;
+                        if (schedule.length === 0 || schedule[schedule.length - 1].pid !== 'IDLE') { schedule.push({ pid: 'IDLE', start: currentTime, end: nextArrival, isPreempted: false }); } else { schedule[schedule.length - 1].end = nextArrival; }
+                        currentTime = nextArrival; currentProcId = null; continue;
+                    }
+                    const nextProc = availableProcs.reduce((highest, p) => {
+                        if (!highest || p.priority < highest.priority || (p.priority === highest.priority && p.id < highest.id)) { return p; }
+                        return highest;
+                    }, null);
+                    if (currentProcId !== nextProc.id) {
+                        currentProcId = nextProc.id; schedule.push({ pid: currentProcId, start: currentTime, end: currentTime + 1, isPreempted: true });
+                    } else { schedule[schedule.length - 1].end++; }
+                    remainingBurst[currentProcId]--; currentTime++;
+                    if (remainingBurst[currentProcId] === 0) {
+                        const p = procs.find(p => p.id === currentProcId);
+                        p.completion = currentTime; p.tat = p.completion - p.arrival; p.wt = p.tat - p.burst;
+                        completedProcs.push(p); finishedCount++; currentProcId = null;
+                        schedule[schedule.length - 1].isPreempted = false;
+                    }
+                } return { schedule: schedule, completedProcs: completedProcs };
+            }
+        }
+        function calculateRR(procs, quantum) {
+            const completedProcs = []; const readyQueue = []; const schedule = []; const remainingBurst = procs.reduce((acc, p) => { acc[p.id] = p.burst; return acc; }, {});
+            let currentTime = 0; procs.sort((a, b) => a.arrival - b.arrival); let arrivedProcs = [...procs];
+            if (arrivedProcs.length > 0 && arrivedProcs[0].arrival === 0) { readyQueue.push(arrivedProcs.shift()); }
+            while (completedProcs.length < procs.length) {
+                while (arrivedProcs.length > 0 && arrivedProcs[0].arrival <= currentTime) {
+                    const p = arrivedProcs.shift(); if (!readyQueue.some(q => q.id === p.id)) { readyQueue.push(p); }
+                }
+                if (readyQueue.length === 0) {
+                    if (arrivedProcs.length > 0) {
+                        const nextArrival = arrivedProcs[0].arrival;
+                        if (nextArrival > currentTime) { schedule.push({ pid: 'IDLE', start: currentTime, end: nextArrival, isPreempted: false }); currentTime = nextArrival; }
+                    } else { break; }
+                    continue;
+                }
+                const currentProc = readyQueue.shift();
+                const executionTime = Math.min(quantum, remainingBurst[currentProc.id]);
+                const startTime = currentTime; currentTime += executionTime; remainingBurst[currentProc.id] -= executionTime;
+                const isPreempted = remainingBurst[currentProc.id] > 0;
+                schedule.push({ pid: currentProc.id, start: startTime, end: currentTime, isPreempted: isPreempted });
+                while (arrivedProcs.length > 0 && arrivedProcs[0].arrival <= currentTime) {
+                    const p = arrivedProcs.shift(); if (!readyQueue.some(q => q.id === p.id)) { readyQueue.push(p); }
+                }
+                if (remainingBurst[currentProc.id] > 0) {
+                    readyQueue.push(currentProc);
+                } else {
+                    currentProc.completion = currentTime; currentProc.tat = currentProc.completion - currentProc.arrival; currentProc.wt = currentProc.tat - currentProc.burst;
+                    completedProcs.push(currentProc);
+                }
+            } return { schedule: schedule, completedProcs: completedProcs };
+        }
+
+        // --- Main Calculation and Rendering ---
+
+        /**
+         * Main function to execute the selected algorithm or manual schedule and update the UI.
+         */
+        function calculate(shouldRecalculate = true) {
+            // NOTE: Must call togglePriorityVisibility here before continuing
+            togglePriorityVisibility(); 
+            
+            if (processes.length === 0) {
+                ganttChartDiv.innerHTML = '<p class="text-gray-400 p-4">Add processes to run the simulation.</p>';
+                ganttLabelsDiv.innerHTML = '';
+                resultsBody.innerHTML = '';
+                avgTatElement.textContent = 'Average Turnaround Time: N/A';
+                avgWtElement.textContent = 'Average Waiting Time: N/A';
+                userInputBody.innerHTML = '<p class="text-gray-400 p-4">Simulation data missing.</p>';
+                userAverageStatus.classList.add('hidden');
+                // Ensure output is hidden if there are no processes
+                simulationOutputContent.classList.add('hidden'); 
+                return;
+            }
+
+            if (!shouldRecalculate) {
+                return;
+            }
+
+            const procsClone = processes.map(p => ({ ...p }));
+            let result;
+            let isManualMode = false;
+            
+            // 1. Check for Manual Gantt Segments
+            const validManualSegments = manualGanttSegments.filter(s => s.start >= 0 && s.end > s.start);
+            
+            if (validManualSegments.length > 0) {
+                isManualMode = true;
+                ganttModeIndicator.textContent = 'MANUAL SCHEDULE';
+                ganttModeIndicator.classList.remove('bg-blue-100', 'text-blue-700');
+                ganttModeIndicator.classList.add('bg-yellow-200', 'text-yellow-800');
+                
+                result = calculateFromManualGantt(validManualSegments, procsClone);
+
+            } else {
+                isManualMode = false;
+                ganttModeIndicator.textContent = 'AUTO MODE';
+                ganttModeIndicator.classList.remove('bg-yellow-200', 'text-yellow-800');
+                ganttModeIndicator.classList.add('bg-blue-100', 'text-blue-700');
+
+                const algorithm = algorithmSelect.value;
+                const quantum = parseInt(timeQuantumInput.value) || 1;
+                const priorityType = priorityTypeSelect.value;
+                
+                // 2. Run Automatic Algorithm
+                try {
+                    switch (algorithm) {
+                        case 'FCFS': result = calculateFCFS(procsClone); break;
+                        case 'SJF': result = calculateSJF(procsClone); break;
+                        case 'SRTF': result = calculateSRTF(procsClone); break;
+                        case 'PRIORITY': result = calculatePriority(procsClone, priorityType === 'Preemptive'); break;
+                        case 'RR':
+                            if (quantum < 1) throw new Error("Time Quantum must be 1 or greater for Round Robin.");
+                            result = calculateRR(procsClone, quantum);
+                            break;
+                        default: throw new Error("Invalid algorithm selected.");
+                    }
+                } catch (error) {
+                    ganttChartDiv.innerHTML = `<p class="text-red-500 p-4">Error: ${error.message}</p>`;
+                    ganttLabelsDiv.innerHTML = '';
+                    resultsBody.innerHTML = '';
+                    avgTatElement.textContent = 'Average Turnaround Time: N/A';
+                    avgWtElement.textContent = 'Average Waiting Time: N/A';
+                    userInputBody.innerHTML = '<p class="text-red-500 p-4">Simulation error occurred.</p>';
+                    userAverageStatus.classList.add('hidden');
+                    console.error(error);
+                    return;
+                }
+            }
+
+            // 3. Render Results
+            calculatedResults = result.completedProcs;
+            renderGanttChart(result.schedule);
+            renderResultsHeader(); // Must render header before body
+            renderResults(result.completedProcs);
+            // renderUserInputTable() is called inside togglePriorityVisibility()
+            checkAverages();
+        }
+
+        /**
+         * Renders the Gantt Chart visualization.
+         */
+        function renderGanttChart(schedule) {
+            ganttChartDiv.innerHTML = '';
+            ganttLabelsDiv.innerHTML = '';
+            ganttChartDiv.style.minHeight = '80px';
+            
+            if (schedule.length === 0) return;
+
+            const totalTime = schedule[schedule.length - 1]?.end || 0;
+            if (totalTime === 0) {
+                 ganttChartDiv.innerHTML = '<p class="text-gray-400 p-4">No execution occurred (Total time is zero).</p>';
+                 return;
+            }
+
+            const colorMap = {};
+            const baseColors = ['#3b82f6', '#10b981', '#f97316', '#ef4444', '#8b5cf6', '#06b6d4', '#eab308', '#6b7280'];
+            processes.forEach((p, i) => {
+                colorMap[`P${p.id}`] = baseColors[i % baseColors.length];
+                colorMap[p.id] = baseColors[i % baseColors.length]; // For auto mode
+            });
+            colorMap['IDLE'] = '#d1d5db'; 
+
+            let cumulativeWidth = 0;
+
+            schedule.forEach(segment => {
+                const duration = segment.end - segment.start;
+                if (duration <= 0) return;
+
+                const widthPercent = (duration / totalTime) * 100;
+                const segmentPid = typeof segment.pid === 'number' ? `P${segment.pid}` : segment.pid;
+                const segmentColor = colorMap[segmentPid] || colorMap['IDLE'];
+
+                // Determine if it was preempted (only relevant for auto-mode preemption flags)
+                const isPreempted = segment.isPreempted && segmentPid !== 'IDLE'; 
+
+                // Create the chart segment
+                const segmentDiv = document.createElement('div');
+                // Removed group-hover:bg-opacity-20 and related classes to show text always
+                segmentDiv.className = `h-full flex items-center justify-center text-xs font-semibold shadow-sm whitespace-nowrap overflow-hidden transition-all duration-300 transform hover:scale-105 group relative ${isPreempted ? 'border-2 border-dashed border-red-500 rounded-sm' : 'border border-gray-100 rounded-lg'}`;
+                segmentDiv.style.width = `${widthPercent}%`;
+                segmentDiv.style.backgroundColor = segmentColor;
+
+                const label = segmentPid === 'IDLE' ? 'IDLE' : segmentPid;
+                // Updated inner HTML to always show PID and timestamp
+                segmentDiv.innerHTML = `
+                    <div class="text-center p-1">
+                        <span class="text-white text-sm block leading-none font-semibold" style="text-shadow: 1px 1px 2px rgba(0,0,0,0.5);">
+                            ${label}
+                        </span>
+                        <span class="text-white text-[10px] block leading-none font-normal" style="text-shadow: 1px 1px 2px rgba(0,0,0,0.5);">
+                            (${segment.start}—${segment.end})
+                        </span>
+                    </div>
+                `;
+                ganttChartDiv.appendChild(segmentDiv);
+
+                // Create the time label markers
+                if (segment.start === 0 && ganttLabelsDiv.children.length === 0) {
+                     const startLabel = document.createElement('div');
+                    startLabel.className = 'flex-shrink-0 text-xs font-medium text-gray-700 relative';
+                    startLabel.style.width = '0';
+                    startLabel.innerHTML = `<span class="absolute left-0 transform -translate-x-1/2 -top-4">0</span><div class="absolute h-4 w-px bg-gray-700 top-0 left-0"></div>`;
+                    ganttLabelsDiv.appendChild(startLabel);
+                }
+
+                // End marker
+                const endLabel = document.createElement('div');
+                endLabel.className = 'flex-shrink-0 text-xs font-medium text-gray-700 relative';
+                
+                const widthBefore = cumulativeWidth;
+                cumulativeWidth += widthPercent;
+
+                endLabel.style.width = `${widthPercent}%`;
+                endLabel.innerHTML = `<span class="absolute right-0 transform translate-x-1/2 -top-4">${segment.end}</span><div class="absolute h-4 w-px bg-gray-700 top-0 right-0"></div>`;
+                ganttLabelsDiv.appendChild(endLabel);
+            });
+            // Final label needs to be correctly positioned
+            const lastEndLabel = ganttLabelsDiv.lastChild;
+            if (lastEndLabel) {
+                lastEndLabel.classList.remove('right-0');
+                lastEndLabel.classList.remove('translate-x-1/2');
+            }
+        }
+
+        /**
+         * Renders the header for the calculated results table, dynamically including the Priority column.
+         */
+        function renderResultsHeader() {
+            const isPriorityAlgorithm = algorithmSelect.value === 'PRIORITY';
+
+            let headerHtml = `
+                <tr>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">P. ID</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Arrival Time</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Burst Time</th>
+            `;
+
+            if (isPriorityAlgorithm) {
+                headerHtml += `<th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Priority</th>`;
+            }
+
+            headerHtml += `
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase bg-green-50">Completion Time</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase bg-sky-50">Turnaround Time (TAT)</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase bg-orange-50">Waiting Time (WT)</th>
+                </tr>
+            `;
+
+            resultsThead.innerHTML = headerHtml;
+        }
+
+        /**
+         * Renders the calculated performance metrics table rows and calculates averages.
+         */
+        function renderResults(completedProcs) {
+            resultsBody.innerHTML = '';
+            
+            if (completedProcs.length === 0) {
+                avgTatElement.textContent = 'Average Turnaround Time: N/A';
+                avgWtElement.textContent = 'Average Waiting Time: N/A';
+                calculatedAverages = {};
+                return; // Do not hide correctMetricsContainer here, let the toggle button handle it.
+            }
+
+            let totalTAT = 0;
+            let totalWT = 0;
+            // Sort by P. ID for consistent display order
+            const orderedProcs = [...completedProcs].sort((a, b) => a.id - b.id); 
+            const isPriorityAlgorithm = algorithmSelect.value === 'PRIORITY';
+
+            orderedProcs.forEach(p => {
+                const completion = (p.completion === 'INCOMPLETE' || p.completion === null) ? 'N/A' : p.completion;
+                const tat = (p.tat === 'N/A' || p.tat === null) ? 'N/A' : p.tat;
+                const wt = (p.wt === 'N/A' || p.wt === null) ? 'N/A' : p.wt;
+
+                if (typeof tat === 'number') totalTAT += tat;
+                if (typeof wt === 'number') totalWT += wt;
+                
+                let rowHtml = `
+                    <td class="px-6 py-3 whitespace-nowrap text-sm font-semibold text-gray-900">P${p.id}</td>
+                    <td class="px-6 py-3 whitespace-nowrap text-sm text-gray-500">${p.arrival}</td>
+                    <td class="px-6 py-3 whitespace-nowrap text-sm text-gray-500">${p.burst}</td>
+                `;
+                
+                // Conditionally include Priority column
+                if (isPriorityAlgorithm) {
+                    rowHtml += `<td class="px-6 py-3 whitespace-nowrap text-sm text-gray-500">${p.priority}</td>`;
+                }
+                
+                rowHtml += `
+                    <td class="px-6 py-3 whitespace-nowrap text-sm font-medium text-green-700 bg-green-50">${completion}</td>
+                    <td class="px-6 py-3 whitespace-nowrap text-sm font-bold text-sky-700 bg-sky-50">${tat}</td>
+                    <td class="px-6 py-3 whitespace-nowrap text-sm font-bold text-orange-700 bg-orange-50">${wt}</td>
+                `;
+
+                const row = document.createElement('tr');
+                row.className = 'hover:bg-gray-50 transition duration-100';
+                row.innerHTML = rowHtml;
+                resultsBody.appendChild(row);
+            });
+
+            // Filter for only valid (non-N/A) numbers for average calculation
+            const validCompletedProcs = orderedProcs.filter(p => typeof p.tat === 'number');
+            const count = validCompletedProcs.length;
+            
+            let avgTAT = 'N/A';
+            let avgWT = 'N/A';
+            
+            if (count > 0) {
+                 avgTAT = (totalTAT / count).toFixed(2);
+                 avgWT = (totalWT / count).toFixed(2);
+            }
+
+            avgTatElement.textContent = `Average Turnaround Time: ${avgTAT} ms`;
+            avgWtElement.textContent = `Average Waiting Time: ${avgWT} ms`;
+
+            calculatedAverages = { 
+                avgTAT: (typeof avgTAT === 'string' ? null : parseFloat(avgTAT)), 
+                avgWT: (typeof avgWT === 'string' ? null : parseFloat(avgWT)) 
+            };
+            
+            // --- Populate Hidden Correct Metrics Container ---
+            correctMetricsList.innerHTML = '';
+            correctAveragesDisplay.innerHTML = '';
+
+            orderedProcs.forEach(p => {
+                const completion = (p.completion === 'INCOMPLETE' || p.completion === null) ? 'N/A' : p.completion;
+                const tat = (p.tat === 'N/A' || p.tat === null) ? 'N/A' : p.tat;
+                const wt = (p.wt === 'N/A' || p.wt === null) ? 'N/A' : p.wt;
+
+                correctMetricsList.innerHTML += `
+                    <li>
+                        <span class="font-bold">P${p.id}:</span> 
+                        C=${completion} | TAT=${tat} | WT=${wt} 
+                        (A: ${p.arrival}, B: ${p.burst}${isPriorityAlgorithm ? `, P: ${p.priority}` : ''})
+                    </li>
+                `;
+            });
+
+            if (count > 0) {
+                 correctAveragesDisplay.innerHTML = `
+                    Correct Average TAT: <span class="text-sky-800">${avgTAT}</span> ms | 
+                    Correct Average WT: <span class="text-orange-800">${avgWT}</span> ms
+                 `;
+            } else {
+                 correctAveragesDisplay.textContent = 'No completed processes found in the schedule.';
+            }
+            // --- End: Populate Hidden Correct Metrics Container ---
+        }
+        
+        // --- User Answer Checking Logic ---
+        
+        /**
+         * Renders the header for the user input table, dynamically including the Priority column.
+         */
+        function renderUserInputTableHeader() {
+            const isPriorityAlgorithm = algorithmSelect.value === 'PRIORITY';
+
+            let headerHtml = `
+                <tr>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-indigo-700 uppercase">P. ID</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-indigo-700 uppercase">Arrival</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-indigo-700 uppercase">Burst</th>
+            `;
+
+            if (isPriorityAlgorithm) {
+                headerHtml += `<th class="px-6 py-3 text-left text-xs font-medium text-indigo-700 uppercase">Priority</th>`;
+            }
+
+            headerHtml += `
+                    <th class="px-6 py-3 text-left text-xs font-medium text-indigo-700 uppercase">Your Completion Time</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-indigo-700 uppercase">Your TAT</th>
+                    <th class="px-6 py-3 text-left text-xs font-medium text-indigo-700 uppercase">Your WT</th>
+                    <th class="px-6 py-3 text-center text-xs font-medium text-indigo-700 uppercase w-1">Status</th>
+                </tr>
+            `;
+
+            userInputThead.innerHTML = headerHtml;
+        }
+
+        /**
+         * Renders the user input table rows, ensuring correct column alignment and empty inputs.
+         */
+        function renderUserInputTable() {
+            renderUserInputTableHeader(); // Render the correct header first
+            userInputBody.innerHTML = '';
+            
+            const isPriorityAlgorithm = algorithmSelect.value === 'PRIORITY';
+            // Sort by P. ID for consistent user input order
+            const orderedProcs = [...processes].sort((a, b) => a.id - b.id); 
+
+            orderedProcs.forEach(p => {
+                // Read existing values from DOM elements if they exist (to preserve user typing),
+                // but if the table is rebuilt after a problem change, clearUserMetrics() should have 
+                // made them empty.
+                const userC = document.getElementById(`user-c-${p.id}`)?.value || '';
+                const userTAT = document.getElementById(`user-tat-${p.id}`)?.value || '';
+                const userWT = document.getElementById(`user-wt-${p.id}`)?.value || '';
+                
+                let rowHtml = `
+                    <td class="px-6 py-3 whitespace-nowrap text-sm font-semibold text-gray-900">P${p.id}</td>
+                    <td class="px-6 py-3 whitespace-nowrap text-sm text-gray-700 font-medium">${p.arrival}</td>
+                    <td class="px-6 py-3 whitespace-nowrap text-sm text-gray-700 font-medium">${p.burst}</td>
+                `;
+
+                // Conditionally include Priority column in the row
+                if (isPriorityAlgorithm) {
+                    rowHtml += `<td class="px-6 py-3 whitespace-nowrap text-sm text-gray-700 font-medium">${p.priority || '-'}</td>`;
+                }
+
+                rowHtml += `
+                    <td class="px-6 py-3 whitespace-nowrap"><input type="number" step="1" id="user-c-${p.id}" class="w-full text-sm p-1 border rounded focus:border-indigo-500" value="${userC}" oninput="checkProcessMetrics(${p.id})"></td>
+                    <td class="px-6 py-3 whitespace-nowrap"><input type="number" step="1" id="user-tat-${p.id}" class="w-full text-sm p-1 border rounded focus:border-indigo-500" value="${userTAT}" oninput="checkProcessMetrics(${p.id})"></td>
+                    <td class="px-6 py-3 whitespace-nowrap"><input type="number" step="1" id="user-wt-${p.id}" class="w-full text-sm p-1 border rounded focus:border-indigo-500" value="${userWT}" oninput="checkProcessMetrics(${p.id})"></td>
+                    <td id="status-${p.id}" class="px-6 py-3 text-center text-xl"></td>
+                `;
+
+                const row = document.createElement('tr');
+                row.className = 'hover:bg-indigo-50 transition duration-100';
+                row.innerHTML = rowHtml;
+                userInputBody.appendChild(row);
+                
+                // Re-check metrics after rendering to display status icons correctly
+                checkProcessMetrics(p.id, false); 
+            });
+             checkAverages();
+        }
+
+        function checkProcessMetrics(pid, shouldCheckAverages = true) {
+            const calculatedP = calculatedResults.find(p => p.id === pid);
+            const statusCell = document.getElementById(`status-${pid}`);
+            
+            if (!statusCell || !calculatedP || calculatedP.tat === 'N/A') { 
+                if (statusCell) statusCell.innerHTML = '—';
+                return;
+            }
+
+            // FIX: If the input fields are empty strings, parseFloat returns NaN, which is handled below.
+            const userC = parseFloat(document.getElementById(`user-c-${pid}`).value);
+            const userTAT = parseFloat(document.getElementById(`user-tat-${pid}`).value);
+            const userWT = parseFloat(document.getElementById(`user-wt-${pid}`).value);
+            
+            let correctCount = 0;
+            const totalMetrics = 3;
+
+            if (!isNaN(userC) && userC === calculatedP.completion) correctCount++;
+            if (!isNaN(userTAT) && userTAT === calculatedP.tat) correctCount++;
+            if (!isNaN(userWT) && userWT === calculatedP.wt) correctCount++;
+
+            statusCell.classList.remove('text-green-600', 'text-red-600', 'text-yellow-600');
+            
+            if (correctCount === totalMetrics) {
+                statusCell.innerHTML = '✅'; statusCell.classList.add('text-green-600');
+            } else if (correctCount > 0) {
+                statusCell.innerHTML = '🟡'; statusCell.classList.add('text-yellow-600');
+            } else if (isNaN(userC) && isNaN(userTAT) && isNaN(userWT)) {
+                // If all fields are empty (NaN), show no status
+                statusCell.innerHTML = '';
+            } else {
+                statusCell.innerHTML = '❌'; statusCell.classList.add('text-red-600');
+            }
+            
+            if (shouldCheckAverages) {
+                checkAverages();
+            }
+        }
+
+        function checkAverages() {
+            const userAvgTAT = parseFloat(userAvgTatInput.value);
+            const userAvgWT = parseFloat(userAvgWtInput.value);
+            
+            const calcAvgTAT = calculatedAverages.avgTAT;
+            const calcAvgWT = calculatedAverages.avgWT;
+
+            if ((isNaN(userAvgTAT) && isNaN(userAvgWT)) || calcAvgTAT === null) {
+                userAverageStatus.classList.add('hidden');
+                return;
+            }
+
+            let message = '';
+            let isCorrect = true;
+            const epsilon = 0.005; 
+
+            if (!isNaN(userAvgTAT) && calcAvgTAT !== null && Math.abs(userAvgTAT - calcAvgTAT) > epsilon) {
+                message += `Average TAT is incorrect (should be ${calcAvgTAT.toFixed(2)}). `; isCorrect = false;
+            } else if (!isNaN(userAvgTAT)) {
+                message += 'Average TAT is correct. ';
+            }
+
+            if (!isNaN(userAvgWT) && calcAvgWT !== null && Math.abs(userAvgWT - calcAvgWT) > epsilon) {
+                message += `Average WT is incorrect (should be ${calcAvgWT.toFixed(2)}).`; isCorrect = false;
+            } else if (!isNaN(userAvgWT)) {
+                message += 'Average WT is correct.';
+            }
+
+            userAverageStatus.classList.remove('hidden', 'bg-green-100', 'text-green-800', 'bg-red-100', 'text-red-800', 'bg-indigo-100', 'text-indigo-800');
+            
+            if (isCorrect && !isNaN(userAvgTAT) && !isNaN(userAvgWT)) {
+                userAverageStatus.classList.add('bg-green-100', 'text-green-800');
+                userAverageStatus.textContent = 'Awesome! Both of your average metrics are correct! ✅';
+            } else if (isCorrect) {
+                userAverageStatus.classList.add('bg-indigo-100', 'text-indigo-800');
+                userAverageStatus.textContent = message.trim();
+            } else {
+                userAverageStatus.classList.add('bg-red-100', 'text-red-800');
+                userAverageStatus.textContent = message.trim() || 'Some values are incorrect. Keep working on it!';
+            }
+        }
+
+        /**
+         * Toggles the visibility of the calculated results section in the User Answer Check panel.
+         */
+        function toggleCalculatedMetrics() {
+            // Toggle the visibility of the entire output content (Gantt chart and all metrics)
+            const isHidden = simulationOutputContent.classList.toggle('hidden');
+            
+            const button = document.getElementById('show-metrics-button');
+            
+            if (isHidden) {
+                button.textContent = 'Show Calculated Metrics & Averages';
+            } else {
+                button.textContent = 'Hide Calculated Metrics & Averages';
+            }
+        }
+
+
+        // --- Initialization ---
+
+        // Event listener for algorithm change
+        algorithmSelect.addEventListener('change', () => {
+            toggleQuantumInput();
+            clearUserMetrics(); // Clear user input when changing algorithms
+            calculate();
+        });
+        
+        // Setup initial calculations on load (will populate hidden data)
+        window.onload = () => {
+            renderInputTable(); 
+            toggleQuantumInput();
+            calculate();
+        };
+
+    </script>
+
+</body>
+</html>
